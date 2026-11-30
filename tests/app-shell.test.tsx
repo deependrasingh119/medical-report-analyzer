@@ -18,7 +18,7 @@ describe("CareLens frontend foundation", () => {
       "href",
       "#main-content",
     );
-    expect(screen.getByText("Synthetic demo only")).toBeInTheDocument();
+    expect(screen.getByText("Synthetic demo")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Overview" }),
     ).toHaveAttribute("aria-current", "page");
@@ -37,6 +37,23 @@ describe("CareLens frontend foundation", () => {
     );
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute(
       "aria-current",
+    );
+  });
+
+  it("provides an upload report navigation link for the extraction route", () => {
+    render(
+      <AppShell activeView="upload">
+        <h1>Upload report</h1>
+      </AppShell>,
+    );
+
+    expect(screen.getByRole("link", { name: "Upload report" })).toHaveAttribute(
+      "href",
+      "/clinicians/extract",
+    );
+    expect(screen.getByRole("link", { name: "Upload report" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
   });
 

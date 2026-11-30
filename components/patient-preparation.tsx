@@ -178,7 +178,14 @@ export function PatientPreparation() {
             <div className="preparation-error" role="alert">
               <AlertCircle size={19} aria-hidden="true" />
               <div>
-                <p>The synthetic example is temporarily unavailable.</p>
+                <p>
+                  Could not load the fixed example. Check that the local demo
+                  API is running at 127.0.0.1:8765. In a second terminal, run:
+                </p>
+                <code>
+                  .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app
+                  --host 127.0.0.1 --port 8765
+                </code>
                 <button
                   className="retry-button"
                   type="button"

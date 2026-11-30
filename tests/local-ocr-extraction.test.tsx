@@ -1,4 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalOcrExtraction } from "../components/local-ocr-extraction";
 
@@ -7,6 +13,8 @@ const ocrResult = {
   data_notice: "synthetic-demo-only",
   processing_notice:
     "OCR transcription only; unverified and not clinical advice. This local demo does not save the uploaded PDF or call an AI service.",
+  confidence_threshold_notice:
+    "The 80% OCR cutoff is an unvalidated prototype placeholder, not a clinical threshold.",
   page_count: 1,
   pages: [
     {
@@ -16,6 +24,7 @@ const ocrResult = {
       average_word_confidence: 95,
       words: [
         {
+          line_id: "1:1:1:1",
           text: "SYNTHETIC",
           confidence: 95,
           source_bounds: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
@@ -24,6 +33,40 @@ const ocrResult = {
       preview_data_url: "data:image/jpeg;base64,c3ludGhldGlj",
       preview_width: 900,
       preview_height: 1165,
+    },
+  ],
+  candidates: [
+    {
+      candidate_id: "page-1-line-1",
+      raw_text: "Hemoglobin 13.4 g/dL 12.0-16.0",
+      test_name: "Hemoglobin",
+      value: "13.4",
+      unit: "g/dL",
+      reference_interval: "12.0-16.0",
+      page_number: 1,
+      source_bounds: { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+      source_word_bounds: [
+        { x: 0.1, y: 0.2, width: 0.3, height: 0.05 },
+      ],
+      confidence: 95,
+      status: "unverified",
+      reasons: ["manual-verification-required"],
+    },
+    {
+      candidate_id: "page-1-line-2",
+      raw_text: "Glucose 92 mg/dL",
+      test_name: "Glucose",
+      value: "92",
+      unit: "mg/dL",
+      reference_interval: null,
+      page_number: 1,
+      source_bounds: { x: 0.1, y: 0.3, width: 0.3, height: 0.05 },
+      source_word_bounds: [
+        { x: 0.1, y: 0.3, width: 0.3, height: 0.05 },
+      ],
+      confidence: null,
+      status: "needs-review",
+      reasons: ["reference-interval-missing-or-unreadable"],
     },
   ],
 };
@@ -63,12 +106,48 @@ describe("local synthetic OCR extraction", () => {
     fireEvent.click(submit);
 
     expect(
+      await screen.findByRole("heading", { name: "Report extraction results" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Report extraction results" }),
+      );
+    });
+    const summary = screen.getByRole("region", { name: "Report summary" });
+    expect(
+      within(summary).getByText("Pages read").parentElement,
+    ).toHaveTextContent("Pages read1");
+    expect(
+      within(summary).getByText("Rows found").nextSibling,
+    ).toHaveTextContent("2");
+    expect(
+      within(summary).getByText("Rows with all four fields").nextSibling,
+    ).toHaveTextContent("1");
+    expect(
+      within(summary).getByText("Rows with missing fields").nextSibling,
+    ).toHaveTextContent("1");
+    expect(
+      screen.getAllByText(
+        "Machine-extracted, unverified. Check every item against the original.",
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", {
+        name: "Transcription verification summary",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Print or save as PDF" }),
+    ).toBeInTheDocument();
+    expect(
       await screen.findByRole("heading", { name: "Source page 1" }),
     ).toBeInTheDocument();
     expect(screen.getByText("SYNTHETIC DEMO")).toBeInTheDocument();
     expect(
-      screen.getByRole("img", { name: "Original synthetic report, page 1" }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("img", {
+        name: "Original synthetic report, page 1",
+      }),
+    ).toHaveLength(2);
     const wordOverlay = document.querySelector(".local-ocr-word-overlay");
     expect(wordOverlay).toHaveStyle({
       left: "10%",

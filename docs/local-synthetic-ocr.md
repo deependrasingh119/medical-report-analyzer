@@ -1,12 +1,14 @@
-# Local synthetic PDF OCR experiment
+# Local synthetic PDF upload demo
 
-This is an isolated development experiment, not a production feature. It accepts
-only loopback requests when explicitly enabled, requires confirmation that the
-PDF is fictional, limits files to 10 MB and 20 pages, uses local Tesseract OCR,
-and does not call OpenAI or persist uploaded PDFs. Temporary server-side files
-are removed when processing ends. The OCR response includes temporary page
-previews and word positions for comparison with the source; browser memory and
-local development logs are not a production privacy boundary.
+This is an isolated local demo, not a production feature. It accepts only
+loopback requests when explicitly enabled, requires confirmation that the PDF
+is fictional, limits files to 10 MB and 20 pages, and does not call OpenAI or
+persist uploaded PDFs. Pages with at least 20 embedded words are read from the
+PDF text layer; shorter or image-only pages use local Tesseract. Temporary
+server-side files are removed when processing ends. The response includes
+temporary page previews and word positions for comparison with the source;
+browser memory and local development logs are not a production privacy
+boundary.
 
 ## Setup on Windows
 
@@ -42,8 +44,19 @@ local development logs are not a production privacy boundary.
    .\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8765 --no-access-log
    ```
 
-5. Open `http://localhost:3000/clinicians/extract`, choose a fictional PDF,
-   confirm it contains no personal information, and select **Transcribe locally**.
+5. Open `http://localhost:3000`, choose **Upload report**, select a generated
+   fictional PDF, confirm it contains no personal information, and select
+   **Upload report**. A count summary, source pages, candidate review, and
+   printable transcription table appear after processing.
+
+Generate both sample PDFs from the repository root with:
+
+```powershell
+.\.venv\Scripts\python.exe tools\generate_sample_report.py
+```
+
+The digital PDF exercises embedded-text extraction; the scanned PDF exercises
+the Tesseract fallback.
 
 The endpoint returns 404 unless `CARELEN_ENABLE_LOCAL_SYNTHETIC_OCR=1` is set
 for the backend process and rejects non-loopback clients. Do not expose this

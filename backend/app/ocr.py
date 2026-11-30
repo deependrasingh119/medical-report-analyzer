@@ -21,6 +21,12 @@ from fastapi import (
 )
 from pydantic import BaseModel
 
+from backend.app.extraction import (
+    CONFIDENCE_THRESHOLD_NOTICE,
+    FieldCandidate,
+    parse_field_candidates,
+)
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 20
 MAX_PAGE_DIMENSION_POINTS = 1440
@@ -28,6 +34,8 @@ MAX_OCR_RENDER_EDGE = 2500
 MAX_PREVIEW_EDGE = 900
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
 TESSERACT_TIMEOUT_SECONDS = 20
+MIN_TEXT_LAYER_WORDS = 20
+Y_TOLERANCE = 0.006
 
 router = APIRouter(tags=["local-synthetic-ocr"])
 
@@ -40,6 +48,7 @@ class BoundingBox(BaseModel):
 
 
 class OcrWord(BaseModel):
+    line_id: str
     text: str
     confidence: float | None
     source_bounds: BoundingBox
@@ -60,8 +69,10 @@ class LocalOcrResult(BaseModel):
     mode: Literal["local-synthetic-ocr"]
     data_notice: Literal["synthetic-demo-only"]
     processing_notice: str
+    confidence_threshold_notice: str
     page_count: int
     pages: list[OcrPage]
+    candidates: list[FieldCandidate]
 
 
 def _tesseract_tsv(image_png: bytes) -> str:
@@ -118,7 +129,6 @@ def _parse_tesseract_tsv(
 ) -> tuple[str, list[OcrWord], float | None]:
     reader = csv.DictReader(io.StringIO(tsv), delimiter="\t")
     words: list[OcrWord] = []
-    lines: dict[tuple[str, str, str, str], list[str]] = {}
     confidences: list[float] = []
 
     try:
@@ -141,6 +151,7 @@ def _parse_tesseract_tsv(
             height = int(row["height"])
             words.append(
                 OcrWord(
+                    line_id="",
                     text=text,
                     confidence=confidence,
                     source_bounds=BoundingBox(
@@ -151,29 +162,51 @@ def _parse_tesseract_tsv(
                     ),
                 )
             )
-            line_key = (
-                row["block_num"],
-                row["par_num"],
-                row["line_num"],
-                row["page_num"],
-            )
-            lines.setdefault(line_key, []).append(text)
     except (KeyError, ValueError, ZeroDivisionError) as error:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Local OCR returned an invalid response.",
         ) from error
 
-    text = "\n".join(" ".join(line_words) for line_words in lines.values())
+    text = _rows_from_words(words)
     average_confidence = (
         round(sum(confidences) / len(confidences), 2) if confidences else None
     )
     return text, words, average_confidence
 
 
-def _render_page_preview(
-    page: fitz.Page,
-) -> tuple[bytes, int, int, bytes, int, int]:
+def _rows_from_words(words: list[OcrWord]) -> str:
+    """Group words into visual rows by vertical position, left to right."""
+    ordered = sorted(words, key=lambda word: word.source_bounds.y)
+    rows: list[list[OcrWord]] = []
+    for word in ordered:
+        center = word.source_bounds.y + word.source_bounds.height / 2
+        if rows:
+            last = rows[-1]
+            last_center = sum(
+                item.source_bounds.y + item.source_bounds.height / 2
+                for item in last
+            ) / len(last)
+            if abs(center - last_center) <= Y_TOLERANCE:
+                last.append(word)
+                continue
+        rows.append([word])
+
+    ordered_rows: list[OcrWord] = []
+    row_text: list[str] = []
+    for row_index, row in enumerate(rows, start=1):
+        left_to_right = sorted(row, key=lambda word: word.source_bounds.x)
+        line_id = f"visual-row-{row_index}"
+        for word in left_to_right:
+            word.line_id = line_id
+        ordered_rows.extend(left_to_right)
+        row_text.append(" ".join(word.text for word in left_to_right))
+
+    words[:] = ordered_rows
+    return "\n".join(row_text)
+
+
+def _validated_page_rect(page: fitz.Page) -> fitz.Rect:
     rectangle = page.rect
     if (
         rectangle.width <= 0
@@ -185,12 +218,11 @@ def _render_page_preview(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A PDF page has unsupported dimensions.",
         )
+    return rectangle
 
-    scale = min(200 / 72, MAX_OCR_RENDER_EDGE / max(rectangle.width, rectangle.height))
-    ocr_pixmap = page.get_pixmap(
-        matrix=fitz.Matrix(scale, scale),
-        alpha=False,
-    )
+
+def _render_page_preview(page: fitz.Page) -> tuple[bytes, int, int]:
+    rectangle = _validated_page_rect(page)
     preview_scale = min(
         1.0,
         MAX_PREVIEW_EDGE / max(rectangle.width, rectangle.height),
@@ -200,13 +232,54 @@ def _render_page_preview(
         alpha=False,
     )
     return (
-        ocr_pixmap.tobytes("png"),
-        ocr_pixmap.width,
-        ocr_pixmap.height,
         preview_pixmap.tobytes("jpg", jpg_quality=55),
         preview_pixmap.width,
         preview_pixmap.height,
     )
+
+
+def _render_ocr_page(page: fitz.Page) -> tuple[bytes, int, int]:
+    rectangle = _validated_page_rect(page)
+    scale = min(
+        200 / 72,
+        MAX_OCR_RENDER_EDGE / max(rectangle.width, rectangle.height),
+    )
+    pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+    return pixmap.tobytes("png"), pixmap.width, pixmap.height
+
+
+def _text_layer_page(page: fitz.Page) -> tuple[str, list[OcrWord]] | None:
+    """Read embedded text when at least 20 non-empty words are available."""
+    rect = page.rect
+    raw_words = [
+        word
+        for word in page.get_text("words")
+        if word[4].strip()
+    ]  # (x0, y0, x1, y1, word, block, line, wordno)
+    if (
+        len(raw_words) < MIN_TEXT_LAYER_WORDS
+        or rect.width <= 0
+        or rect.height <= 0
+    ):
+        return None
+
+    words: list[OcrWord] = []
+    for x0, y0, x1, y1, text, _, _, _ in raw_words:
+        text = text.strip()
+        words.append(
+            OcrWord(
+                line_id="",
+                text=text,
+                confidence=None,  # embedded text has no OCR confidence
+                source_bounds=BoundingBox(
+                    x=max(0.0, min(1.0, (x0 - rect.x0) / rect.width)),
+                    y=max(0.0, min(1.0, (y0 - rect.y0) / rect.height)),
+                    width=max(0.0, min(1.0, (x1 - x0) / rect.width)),
+                    height=max(0.0, min(1.0, (y1 - y0) / rect.height)),
+                ),
+            )
+        )
+    return _rows_from_words(words), words
 
 
 async def extract_synthetic_pdf(
@@ -271,14 +344,10 @@ async def extract_synthetic_pdf(
             total_preview_bytes = 0
             for page_index in range(document.page_count):
                 page = document.load_page(page_index)
-                (
-                    ocr_png,
-                    image_width,
-                    image_height,
-                    preview_jpeg,
-                    preview_width,
-                    preview_height,
-                ) = _render_page_preview(page)
+                layer = _text_layer_page(page)
+                preview_jpeg, preview_width, preview_height = (
+                    _render_page_preview(page)
+                )
                 total_preview_bytes += len(preview_jpeg)
                 if total_preview_bytes > MAX_PREVIEW_BYTES:
                     raise HTTPException(
@@ -289,12 +358,15 @@ async def extract_synthetic_pdf(
                         ),
                     )
 
-                tsv = _tesseract_tsv(ocr_png)
-                text, words, average_confidence = _parse_tesseract_tsv(
-                    tsv,
-                    image_width,
-                    image_height,
-                )
+                if layer is not None:
+                    text, words = layer
+                    average_confidence = None
+                else:
+                    ocr_png, image_width, image_height = _render_ocr_page(page)
+                    tsv = _tesseract_tsv(ocr_png)
+                    text, words, average_confidence = _parse_tesseract_tsv(
+                        tsv, image_width, image_height
+                    )
                 pages.append(
                     OcrPage(
                         page_number=page_index + 1,
@@ -318,19 +390,22 @@ async def extract_synthetic_pdf(
             "OCR transcription only; unverified and not clinical advice. "
             "This local demo does not save the uploaded PDF or call an AI service."
         ),
+        confidence_threshold_notice=CONFIDENCE_THRESHOLD_NOTICE,
         page_count=len(pages),
         pages=pages,
+        candidates=parse_field_candidates(pages),
     )
 
 
 @router.post(
     "/demo/ocr",
     response_model=LocalOcrResult,
-    summary="OCR a temporary synthetic PDF using local Tesseract",
+    summary="Extract text from a temporary synthetic PDF",
     description=(
         "Local development demo only. Requires confirmation that the document "
-        "is fictional and contains no personal data. The file is processed "
-        "temporarily, is not persisted, and is not sent to an AI service."
+        "is fictional and contains no personal data. Embedded PDF text is used "
+        "when available; local Tesseract handles short or image-only pages. "
+        "The file is processed temporarily, not persisted, and not sent to AI."
     ),
 )
 async def ocr_synthetic_report(

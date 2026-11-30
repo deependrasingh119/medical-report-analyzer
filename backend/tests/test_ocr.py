@@ -25,6 +25,44 @@ def _pdf_bytes(page_count: int = 1) -> bytes:
     return content
 
 
+def _digital_pdf_bytes() -> bytes:
+    document = fitz.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text((50, 60), "SAMPLE DIAGNOSTICS LAB SYNTHETIC REPORT")
+    page.insert_text((50, 120), "Hemoglobin 13.4 g/dL 12.0-16.0")
+    page.insert_text(
+        (50, 160),
+        "This is fictional text for software demonstration only",
+    )
+    page.insert_text(
+        (50, 190),
+        "Another synthetic line contains no personal information",
+    )
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def _column_layout_pdf_bytes() -> bytes:
+    document = fitz.open()
+    page = document.new_page(width=612, height=792)
+    for x, text in (
+        (50, "Hemoglobin"),
+        (200, "13.4"),
+        (280, "g/dL"),
+        (360, "12.0-16.0"),
+    ):
+        page.insert_text((x, 120), text)
+    for row in range(5):
+        page.insert_text(
+            (50, 180 + row * 30),
+            "Synthetic data used only for software demonstration",
+        )
+    content = document.tobytes()
+    document.close()
+    return content
+
+
 async def _request(
     content: bytes,
     *,
@@ -100,6 +138,104 @@ def test_ocr_transcribes_synthetic_pdf_with_page_provenance(
     assert page["preview_width"] == 612
     assert page["preview_height"] == 792
     assert "does not save" in body["processing_notice"]
+
+
+def test_digital_pdf_uses_text_layer_without_calling_tesseract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_if_called(_: bytes) -> str:
+        pytest.fail("Tesseract should not run for a PDF with an adequate text layer")
+
+    monkeypatch.setattr(ocr, "_tesseract_tsv", fail_if_called)
+
+    response = request(_digital_pdf_bytes())
+
+    assert response.status_code == 200
+    body = response.json()
+    page = body["pages"][0]
+    assert len(page["words"]) >= ocr.MIN_TEXT_LAYER_WORDS
+    assert page["average_word_confidence"] is None
+    assert "Hemoglobin 13.4 g/dL 12.0-16.0" in page["text"]
+    candidate = next(
+        item for item in body["candidates"] if item["test_name"] == "Hemoglobin"
+    )
+    assert candidate["status"] == "unverified"
+    assert "below-unvalidated-confidence-placeholder" not in candidate["reasons"]
+
+
+def test_short_text_layer_falls_back_to_tesseract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = fitz.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text((50, 60), "short digital text")
+    content = document.tobytes()
+    document.close()
+
+    calls: list[bytes] = []
+
+    def fake_tesseract(image: bytes) -> str:
+        calls.append(image)
+        return _TESSERACT_TSV
+
+    monkeypatch.setattr(ocr, "_tesseract_tsv", fake_tesseract)
+
+    response = request(content)
+
+    assert response.status_code == 200
+    page_result = response.json()["pages"][0]
+    assert calls
+    assert page_result["text"] == "SYNTHETIC DEMO"
+    assert page_result["average_word_confidence"] == 93.75
+
+
+def test_text_layer_reconstructs_column_layout_by_visual_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_if_called(_: bytes) -> str:
+        pytest.fail("Tesseract should not run for an adequate digital text layer")
+
+    monkeypatch.setattr(ocr, "_tesseract_tsv", fail_if_called)
+
+    response = request(_column_layout_pdf_bytes())
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "Hemoglobin 13.4 g/dL 12.0-16.0" in body["pages"][0]["text"]
+    candidate = next(
+        item for item in body["candidates"] if item["test_name"] == "Hemoglobin"
+    )
+    assert candidate["value"] == "13.4"
+    assert candidate["unit"] == "g/dL"
+    assert candidate["reference_interval"] == "12.0-16.0"
+
+
+def test_tesseract_rows_use_visual_positions_instead_of_line_ids() -> None:
+    header = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop"
+        "\twidth\theight\tconf\ttext\n"
+    )
+    cells = [
+        (5, 1, 1, 1, 1, 1, 350, 100, 70, 20, 91, "12.0-16.0"),
+        (5, 1, 2, 1, 1, 1, 200, 100, 40, 20, 92, "13.4"),
+        (5, 1, 3, 1, 1, 1, 50, 100, 90, 20, 93, "Hemoglobin"),
+        (5, 1, 4, 1, 1, 1, 280, 100, 35, 20, 94, "g/dL"),
+        (5, 1, 5, 1, 1, 1, 50, 160, 30, 20, 95, "Footer"),
+    ]
+    tsv = header + "".join(
+        "\t".join(str(value) for value in cell) + "\n"
+        for cell in cells
+    )
+
+    text, words, _ = ocr._parse_tesseract_tsv(
+        tsv,
+        image_width=500,
+        image_height=500,
+    )
+
+    assert text == "Hemoglobin 13.4 g/dL 12.0-16.0\nFooter"
+    assert len({word.line_id for word in words[:4]}) == 1
+    assert words[0].text == "Hemoglobin"
 
 
 def test_ocr_requires_explicit_synthetic_confirmation() -> None:

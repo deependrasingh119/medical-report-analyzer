@@ -66,6 +66,7 @@ def test_cors_allows_only_configured_local_frontend_origin() -> None:
     )
 
     assert trusted.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert trusted.headers["access-control-allow-credentials"] == "true"
     assert untrusted.headers.get("access-control-allow-origin") is None
 
 
@@ -91,6 +92,10 @@ def test_openapi_exposes_health_explanation_and_clinician_demo_routes() -> None:
     assert response.status_code == 200
     assert set(response.json()["paths"]) == {
         "/api/v1/health",
+        "/api/v1/auth/register",
+        "/api/v1/auth/login",
+        "/api/v1/auth/me",
+        "/api/v1/auth/logout",
         "/api/v1/demo/ocr",
         "/api/v1/demo/explanation",
         "/api/v1/demo/clinician/cases",

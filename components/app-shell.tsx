@@ -3,12 +3,13 @@ import {
   FileText,
   HeartPulse,
   Home,
-  LockKeyhole,
+  Upload,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { AccountMenu } from "./account-menu";
 
-export type CareLensView = "overview" | "reports" | "clinicians";
+export type CareLensView = "overview" | "upload" | "reports" | "clinicians";
 
 type AppShellProps = {
   activeView: CareLensView;
@@ -22,6 +23,12 @@ const navigation: Array<{
   Icon: LucideIcon;
 }> = [
   { href: "/", label: "Overview", view: "overview", Icon: Home },
+  {
+    href: "/clinicians/extract",
+    label: "Upload report",
+    view: "upload",
+    Icon: Upload,
+  },
   {
     href: "/reports",
     label: "Prepare for visit",
@@ -88,18 +95,7 @@ export function AppShell({ activeView, children }: AppShellProps) {
         </nav>
 
         <div className="sidebar-bottom">
-          <section className="privacy-card" aria-label="Demo safety boundary">
-            <LockKeyhole className="privacy-icon" size={18} aria-hidden="true" />
-            <strong>Synthetic demo only</strong>
-            <p>
-              No real reports are accepted, opened, saved, or shared in this
-              demo.
-            </p>
-          </section>
-          <div className="profile-preview" aria-label="Demo workspace, no sign-in">
-            <span aria-hidden="true">◉</span>
-            <span>Demo workspace · no sign-in</span>
-          </div>
+          <AccountMenu />
         </div>
       </aside>
 

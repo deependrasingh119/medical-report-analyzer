@@ -113,7 +113,7 @@ describe("patient preparation demo", () => {
     render(<PatientPreparation />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The synthetic example is temporarily unavailable.",
+      "Check that the local demo API is running at 127.0.0.1:8765.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 

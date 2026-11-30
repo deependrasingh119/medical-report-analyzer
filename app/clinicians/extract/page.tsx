@@ -4,7 +4,7 @@ import { LocalOcrExtraction } from "@/components/local-ocr-extraction";
 
 export default function ClinicianExtractionPage() {
   return (
-    <AppShell activeView="clinicians">
+    <AppShell activeView="upload">
       <p className="local-ocr-back-link">
         <Link href="/clinicians">← Back to clinician demo</Link>
       </p>

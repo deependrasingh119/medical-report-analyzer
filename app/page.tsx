@@ -42,9 +42,9 @@ export default function HomePage() {
         </span>
         <p>
           <strong>Synthetic demo only — not medical advice.</strong> This
-          foundation does not process report files or provide diagnosis, triage,
-          or treatment recommendations. A qualified clinician must review
-          health information and guide care.
+          local demo can extract printed text from fictional PDF reports. It
+          does not diagnose, triage, or recommend treatment. Check all
+          unverified output against the original.
         </p>
       </aside>
 
@@ -68,18 +68,19 @@ export default function HomePage() {
             </div>
           </div>
           <p>
-            Explore one fixed synthetic example and prepare clinician questions.
-            This demo cannot accept, open, or process report files; never enter
-            real health information.
+            Upload a fictional lab-report PDF to see its transcribed values,
+            review them against the source page, and print a summary. Use
+            fictional PDFs only.
           </p>
           <p className="foundation-note">
             <LockKeyhole aria-hidden="true" size={17} />
-            No report file is opened, uploaded, persisted, or sent to a service.
+            Files are processed on this computer, are not saved, and are not
+            sent to any AI service.
           </p>
           <div className="mt-5">
             <Button asChild>
-              <Link href="/reports">
-                Explore the demo workspace <ArrowRight size={16} aria-hidden="true" />
+              <Link href="/clinicians/extract">
+                Upload a PDF report <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </Button>
           </div>

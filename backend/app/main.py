@@ -4,6 +4,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from backend.app.auth import router as auth_router
 from backend.app.clinician_cases import router as clinician_cases_router
 from backend.app.explanations import router as explanations_router
 from backend.app.ocr import router as ocr_router
@@ -31,7 +32,7 @@ app.add_middleware(
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Demo-Role"],
 )
@@ -57,3 +58,4 @@ app.include_router(api_router, prefix="/api/v1")
 app.include_router(ocr_router, prefix="/api/v1")
 app.include_router(explanations_router, prefix="/api/v1")
 app.include_router(clinician_cases_router, prefix="/api/v1")
+app.include_router(auth_router, prefix="/api/v1")

@@ -1,10 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, FileText } from "lucide-react";
 import Image from "next/image";
+import {
+  FieldReview,
+  type FieldCandidate,
+} from "@/components/field-review";
+import { ReportSummary } from "@/components/report-summary";
+import type { ReportRow } from "@/components/verification-report";
 
 type OcrWord = {
+  line_id: string;
   text: string;
   confidence: number | null;
   source_bounds: {
@@ -30,8 +37,10 @@ type LocalOcrResult = {
   mode: "local-synthetic-ocr";
   data_notice: "synthetic-demo-only";
   processing_notice: string;
+  confidence_threshold_notice: string;
   page_count: number;
   pages: OcrPage[];
+  candidates: FieldCandidate[];
 };
 
 const CONFIGURED_API_BASE_URL =
@@ -64,6 +73,7 @@ function isOcrWord(value: unknown): value is OcrWord {
   }
 
   return (
+    typeof value.line_id === "string" &&
     typeof value.text === "string" &&
     (typeof value.confidence === "number" || value.confidence === null) &&
     typeof value.source_bounds.x === "number" &&
@@ -91,16 +101,58 @@ function isOcrPage(value: unknown): value is OcrPage {
   );
 }
 
+function isFieldCandidate(value: unknown): value is FieldCandidate {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const bounds = value.source_bounds;
+  const hasValidBounds =
+    bounds === null ||
+    (isRecord(bounds) &&
+      typeof bounds.x === "number" &&
+      typeof bounds.y === "number" &&
+      typeof bounds.width === "number" &&
+      typeof bounds.height === "number");
+
+  return (
+    typeof value.candidate_id === "string" &&
+    typeof value.raw_text === "string" &&
+    (typeof value.test_name === "string" || value.test_name === null) &&
+    (typeof value.value === "string" || value.value === null) &&
+    (typeof value.unit === "string" || value.unit === null) &&
+    (typeof value.reference_interval === "string" ||
+      value.reference_interval === null) &&
+    typeof value.page_number === "number" &&
+    hasValidBounds &&
+    Array.isArray(value.source_word_bounds) &&
+    value.source_word_bounds.every(
+      (wordBounds) =>
+        isRecord(wordBounds) &&
+        typeof wordBounds.x === "number" &&
+        typeof wordBounds.y === "number" &&
+        typeof wordBounds.width === "number" &&
+        typeof wordBounds.height === "number",
+    ) &&
+    (typeof value.confidence === "number" || value.confidence === null) &&
+    (value.status === "needs-review" || value.status === "unverified") &&
+    Array.isArray(value.reasons) &&
+    value.reasons.every((reason) => typeof reason === "string")
+  );
+}
+
 function isLocalOcrResult(value: unknown): value is LocalOcrResult {
   return (
     isRecord(value) &&
     value.mode === "local-synthetic-ocr" &&
     value.data_notice === "synthetic-demo-only" &&
     typeof value.processing_notice === "string" &&
+    typeof value.confidence_threshold_notice === "string" &&
     typeof value.page_count === "number" &&
     Array.isArray(value.pages) &&
     value.pages.length === value.page_count &&
-    value.pages.every(isOcrPage)
+    value.pages.every(isOcrPage) &&
+    Array.isArray(value.candidates) &&
+    value.candidates.every(isFieldCandidate)
   );
 }
 
@@ -116,6 +168,17 @@ export function LocalOcrExtraction() {
   const [result, setResult] = useState<LocalOcrResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!result) {
+      return;
+    }
+
+    const heading = resultsHeadingRef.current;
+    heading?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    heading?.focus({ preventScroll: true });
+  }, [result]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -181,11 +244,11 @@ export function LocalOcrExtraction() {
       aria-labelledby="local-ocr-title"
     >
       <p className="eyebrow">LOCAL OCR DEVELOPMENT DEMO</p>
-      <h1 id="local-ocr-title">Read a synthetic lab-report scan</h1>
+      <h1 id="local-ocr-title">Upload a synthetic lab report</h1>
       <p className="local-ocr-intro">
-        This development-only tool uses Tesseract installed on the local
-        backend to transcribe scanned PDF pages. It does not interpret results,
-        use generative AI, or save the uploaded file.
+        This local demo reads embedded text from digital PDFs and uses
+        Tesseract for scanned pages. It does not interpret results, use
+        generative AI, or save uploaded files.
       </p>
 
       <aside
@@ -209,7 +272,7 @@ export function LocalOcrExtraction() {
           <FileText size={20} aria-hidden="true" />
           <span>
             <strong>Choose a synthetic PDF</strong>
-            <small>Scanned laboratory-result PDFs · up to 10 MB and 20 pages</small>
+            <small>Laboratory-result PDFs · up to 10 MB and 20 pages</small>
           </span>
         </label>
         <input
@@ -246,7 +309,7 @@ export function LocalOcrExtraction() {
           type="submit"
           disabled={isProcessing || !file || !syntheticConfirmed}
         >
-          {isProcessing ? "Transcribing pages…" : "Transcribe locally"}
+          {isProcessing ? "Reading report locally…" : "Transcribe locally"}
         </button>
       </form>
 
@@ -268,7 +331,41 @@ export function LocalOcrExtraction() {
           className="local-ocr-results"
           aria-labelledby="ocr-results-title"
         >
-          <h2 id="ocr-results-title">Unverified OCR transcription</h2>
+          <h2
+            id="ocr-results-title"
+            ref={resultsHeadingRef}
+            tabIndex={-1}
+          >
+            Report extraction results
+          </h2>
+          <ReportSummary
+            pageCount={result.page_count}
+            rows={result.candidates.map(
+              (candidate): ReportRow => ({
+                id: candidate.candidate_id,
+                pageNumber: candidate.page_number,
+                rawText: candidate.raw_text,
+                testName: candidate.test_name,
+                value: candidate.value,
+                unit: candidate.unit,
+                referenceInterval: candidate.reference_interval,
+                decision: "unreviewed",
+              }),
+            )}
+          />
+          <aside className="safety-banner local-ocr-result-safety" role="note">
+            <span className="safety-icon" aria-hidden="true">
+              i
+            </span>
+            <p>
+              <strong>
+                Machine-extracted, unverified. Check every item against the
+                original.
+              </strong>{" "}
+              The summary reports extracted text only; it does not interpret
+              results or provide medical advice.
+            </p>
+          </aside>
           <p className="local-ocr-result-notice">{result.processing_notice}</p>
           {result.pages.map((page) => (
             <article
@@ -342,6 +439,11 @@ export function LocalOcrExtraction() {
               </div>
             </article>
           ))}
+          <FieldReview
+            candidates={result.candidates}
+            pages={result.pages}
+            confidenceThresholdNotice={result.confidence_threshold_notice}
+          />
         </section>
       )}
     </section>

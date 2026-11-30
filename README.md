@@ -10,11 +10,20 @@ This retained static preview is informational only and has no report file input.
 ## Prototype limitations
 
 - The static preview does not accept, open, read, upload, or save report files.
-- The modernized app displays only fixed synthetic examples. No medical interpretation is generated from user-supplied data.
-- The reports and clinician areas are interface previews; they do not store or share patient information.
+- The modernized app includes fixed synthetic examples and an opt-in, local-only
+  upload flow for fictional PDFs. Extracted text is unverified and is not
+  interpreted as a diagnosis or recommendation.
+- The local account uses a SQLite password hash and session cookie for this
+  demo only. It is not production authentication; reports and report history
+  are not stored or shared.
 - Do not use real patient information with this prototype.
 
-Before handling real reports, build and review a secure backend, authentication and authorization, explicit consent, retention and deletion controls, and a clinically validated explanation workflow. Keep medical interpretation and care decisions with qualified clinicians, and assess applicable privacy, security, and medical-device requirements for the regions where the product will be offered.
+Before handling real reports, build and review a production-ready backend,
+authentication and authorization, explicit consent, retention and deletion
+controls, and a clinically validated explanation workflow. Keep medical
+interpretation and care decisions with qualified clinicians, and assess
+applicable privacy, security, and medical-device requirements for the regions
+where the product will be offered.
 
 ## Modernized synthetic demo
 
