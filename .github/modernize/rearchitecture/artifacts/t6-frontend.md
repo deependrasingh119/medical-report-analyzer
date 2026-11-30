@@ -47,5 +47,5 @@ Implemented a responsive patient-preparation page backed by the fixed synthetic 
 
 - A browser smoke attempt could not launch because the Playwright Chromium executable is not installed. No browser download was approved or attempted; browser-rendered integration remains for the validation phase.
 - The production build reports that Next.js selected an existing parent-directory package lockfile as the tracing root; that external file was not changed.
-- The t1 manifest's `README.md` hash differs because the upstream t5 report documents a README update; t6 did not modify the README. The other three t1 root prototype fingerprints (`app.js`, `index.html`, `styles.css`) still match.
+- Since this t6 validation, final privacy review removed the legacy static prototype's file picker. That picker had inspected only file name/type/size and did not read contents, upload, or persist the file; it was removed to keep all project entry points within the synthetic-only boundary. The original source fingerprints therefore intentionally differ.
 - No clinical safety certification, production readiness, or real-data support is claimed.

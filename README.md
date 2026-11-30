@@ -2,14 +2,15 @@
 
 CareLens is a responsive web prototype for helping patients and care teams make medical reports easier to discuss. The first workflow is designed around report literacy and preparing questions for a clinician—not diagnosing conditions or recommending treatment.
 
-## Run locally
+## Static UI preview
 
 Open `index.html` in a browser. No package installation or build step is required.
+This retained static preview is informational only and has no report file input.
 
 ## Prototype limitations
 
-- The report picker validates a file's type and size, then displays its name. It does not open, read, upload, or save the file.
-- The review action explains that report analysis is not connected. No medical interpretation is generated.
+- The static preview does not accept, open, read, upload, or save report files.
+- The modernized app displays only fixed synthetic examples. No medical interpretation is generated from user-supplied data.
 - The reports and clinician areas are interface previews; they do not store or share patient information.
 - Do not use real patient information with this prototype.
 

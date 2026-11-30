@@ -11,6 +11,7 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      ".tsupgrader/**",
       "next-env.d.ts",
       "node_modules/**",
       "coverage/**",
