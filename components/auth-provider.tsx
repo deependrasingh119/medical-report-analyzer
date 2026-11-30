@@ -40,8 +40,8 @@ function authApiBaseUrl(): string {
   const configured =
     process.env.NEXT_PUBLIC_CARELENS_API_URL || "http://127.0.0.1:8765";
   const url = new URL(configured);
-  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-    url.hostname = window.location.hostname;
+  if (url.hostname === "localhost" || url.hostname === "[::1]") {
+    url.hostname = "127.0.0.1";
   }
   return url.toString().replace(/\/$/, "");
 }

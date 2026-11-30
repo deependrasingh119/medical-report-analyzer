@@ -18,6 +18,30 @@ function response(data: unknown, status: number) {
 }
 
 describe("local demo authentication", () => {
+  it("uses IPv4 loopback for the local account API", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CARELENS_API_URL", "http://localhost:8765");
+    const fetchMock = vi.fn().mockResolvedValue(
+      response({ detail: "Sign in to continue." }, 401),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      render(
+        <LocalAuthProvider>
+          <h1>Workspace</h1>
+        </LocalAuthProvider>,
+      );
+
+      await screen.findByRole("heading", { name: "Welcome back" });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8765/api/v1/auth/me",
+        expect.objectContaining({ credentials: "include" }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("gates the app, opens the account dashboard, and signs out", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

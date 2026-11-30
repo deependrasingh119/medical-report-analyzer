@@ -47,12 +47,12 @@ def test_health_endpoint_is_read_only() -> None:
     assert response.status_code == 405
 
 
-def test_cors_allows_only_configured_local_frontend_origin() -> None:
+def test_cors_allows_loopback_frontend_origins_and_rejects_external_origins() -> None:
     trusted = request(
         "OPTIONS",
         "/api/v1/health",
         headers={
-            "Origin": "http://localhost:3000",
+            "Origin": "http://localhost:3001",
             "Access-Control-Request-Method": "GET",
         },
     )
@@ -65,7 +65,7 @@ def test_cors_allows_only_configured_local_frontend_origin() -> None:
         },
     )
 
-    assert trusted.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert trusted.headers["access-control-allow-origin"] == "http://localhost:3001"
     assert trusted.headers["access-control-allow-credentials"] == "true"
     assert untrusted.headers.get("access-control-allow-origin") is None
 
